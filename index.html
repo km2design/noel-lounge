@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noël Lounge · 聖誕派對背景音樂電台</title>
+  <meta name="description" content="專為聖誕派對設計的免費背景音樂播放網站，內建 10 首經典聖誕歌多風格即時編曲、壁爐與冬雪環境混音、支援匯入自訂 MP3 與派對大螢幕投影模式。" />
+  <meta name="theme-color" content="#111614" />
+
+  <!-- Open Graph for sharing in WhatsApp / LINE / Telegram party groups -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Noël Lounge · 聖誕派對背景音樂電台" />
+  <meta property="og:description" content="一鍵播放 10 首經典聖誕歌！支援爐邊爵士、歡樂派對、音樂盒、Lo-Fi 四種風格切換與壁爐柴火氛圍混音。" />
+
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Hidden Audio element & File Input for local MP3/WAV/M4A imports -->
+  <audio id="localAudioEl" crossorigin="anonymous" preload="auto"></audio>
+  <input id="fileInput" type="file" accept="audio/*" multiple class="hidden" />
+
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="site-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L13.3 5.2L16.2 5.6L14.1 7.6L14.6 10.5L12 9.1L9.4 10.5L9.9 7.6L7.8 5.6L10.7 5.2L12 2.5Z" fill="#d6a44e"/>
+            <path d="M12 8.5L17.5 15.5H6.5L12 8.5Z" fill="#2e7254"/>
+            <path d="M12 13L19 20.5H5L12 13Z" fill="#1f543d"/>
+            <rect x="10.8" y="20.5" width="2.4" height="2.2" rx="0.6" fill="#8c5b2f"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">
+            <span>Noël Lounge</span>
+            <span class="brand-title-sub">· 聖誕派對背景音樂</span>
+          </h1>
+          <p class="brand-desc">10 首經典聖誕編曲 · 即時切換派對風格 · 支援匯入自訂 MP3</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- Sleep Timer -->
+        <div class="timer-pill">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);">
+            <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/>
+          </svg>
+          <select id="timerSelect" aria-label="定時關閉">
+            <option value="0">不定時</option>
+            <option value="30">30 分鐘後停播</option>
+            <option value="60">60 分鐘後停播</option>
+            <option value="90">90 分鐘後停播</option>
+            <option value="120">2 小時後停播</option>
+          </select>
+          <span id="timerCountdown" class="timer-countdown hidden"></span>
+        </div>
+
+        <!-- Theme Toggle -->
+        <button id="themeToggleBtn" type="button" class="btn btn-surface btn-icon-only" title="切換深色／淺色外觀" aria-label="切換深色或淺色外觀">
+          <svg id="sunIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="moonIcon" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+
+        <!-- Import Local Music -->
+        <button id="importBtn" type="button" class="btn btn-surface">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>匯入音樂</span>
+        </button>
+
+        <!-- Party TV Fullscreen -->
+        <button id="partyTvBtn" type="button" class="btn btn-accent">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>
+          </svg>
+          <span>派對大螢幕</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="main-grid">
+      <!-- Left Primary Column -->
+      <div class="primary-col">
+        <!-- Now Playing Stage Card -->
+        <section class="card" aria-label="現正播放">
+          <div class="stage-visual">
+            <canvas id="stageCanvas" class="stage-canvas"></canvas>
+
+            <div class="stage-topbar">
+              <span class="badge-pill">
+                <span class="badge-dot"></span>
+                <span id="styleBadgeText">爐邊爵士 Cozy Jazz</span>
+              </span>
+              <button id="snowToggleBtn" type="button" class="badge-pill snow-toggle" title="切換飄雪特效">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/>
+                </svg>
+                <span id="snowToggleLabel">飄雪：開</span>
+              </button>
+            </div>
+
+            <div class="stage-center">
+              <div id="vinylDisc" class="vinyl-disc">
+                <div class="vinyl-sheen"></div>
+                <div class="vinyl-label">
+                  <div class="vinyl-spindle"></div>
+                </div>
+              </div>
+
+              <div class="track-meta">
+                <div id="trackSourceLabel" class="track-kicker">精選聖誕編曲 · 01 / 10</div>
+                <h2 id="nowTitle" class="track-title">聖誕鈴聲</h2>
+                <p id="nowSubtitle" class="track-subtitle">Jingle Bells · Traditional</p>
+                <p id="nowKeyMood" class="track-mood">G 大調 · 經典歡樂派對開場</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="controls-panel">
+            <div class="progress-wrap">
+              <input id="seekSlider" type="range" min="0" max="1000" value="0" aria-label="播放進度" class="slider" />
+              <div class="time-row">
+                <span id="timeCurrent" class="mono-num">0:00</span>
+                <span id="playStatusHint">按空白鍵或播放鍵開始派對音樂</span>
+                <span id="timeTotal" class="mono-num">0:00</span>
+              </div>
+            </div>
+
+            <div class="transport-bar">
+              <div class="transport-btns">
+                <button id="shuffleBtn" type="button" class="icon-btn muted" aria-label="隨機播放" title="隨機播放 (Shuffle)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
+                    <polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/>
+                    <line x1="4" y1="4" x2="9" y2="9"/>
+                  </svg>
+                </button>
+
+                <button id="prevBtn" type="button" class="icon-btn" aria-label="上一首" title="上一首 (←)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+                  </svg>
+                </button>
+
+                <button id="playPauseBtn" type="button" class="play-btn" aria-label="播放或暫停" title="播放 / 暫停 (Space)">
+                  <svg id="playIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;">
+                    <path d="M8 5v14l11-7z"/>
+                  </svg>
+                  <svg id="pauseIcon" class="hidden" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 5h4v14H6zm8 0h4v14h-4z"/>
+                  </svg>
+                </button>
+
+                <button id="nextBtn" type="button" class="icon-btn" aria-label="下一首" title="下一首 (→)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+                  </svg>
+                </button>
+
+                <button id="repeatBtn" type="button" class="icon-btn is-active" aria-label="循環模式" title="全部循環 / 單曲循環">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+                    <polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+                  </svg>
+                  <span id="repeatOneTag" class="repeat-badge hidden">1</span>
+                </button>
+              </div>
+
+              <div class="volume-wrap">
+                <button id="muteBtn" type="button" class="icon-btn muted" style="width: 30px; height: 30px;" aria-label="靜音" title="靜音 (M)">
+                  <svg id="volHighIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                  </svg>
+                  <svg id="volMuteIcon" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent);">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
+                  </svg>
+                </button>
+                <input id="volumeSlider" type="range" min="0" max="100" value="78" aria-label="主音量" class="slider" />
+                <span id="volumeReadout" class="volume-readout mono-num">78%</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Party Musical Style Selector -->
+        <section class="card card-pad" aria-label="派對音樂風格">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">派對音樂風格</h2>
+              <p class="section-sub">播放中可隨時無縫切換樂器編曲與節奏</p>
+            </div>
+            <span class="section-sub">適用內建聖誕歌</span>
+          </div>
+
+          <div class="style-grid">
+            <button data-style="jazz" type="button" class="style-card is-active">
+              <div class="style-card-name">爐邊爵士</div>
+              <div class="style-card-desc">電鋼琴・暖弦・刷鼓</div>
+            </button>
+            <button data-style="party" type="button" class="style-card">
+              <div class="style-card-name">歡樂派對</div>
+              <div class="style-card-desc">明快鋼琴・雪橇鈴</div>
+            </button>
+            <button data-style="musicbox" type="button" class="style-card">
+              <div class="style-card-name">溫馨音樂盒</div>
+              <div class="style-card-desc">鋼片琴・豎琴琶音</div>
+            </button>
+            <button data-style="lofi" type="button" class="style-card">
+              <div class="style-card-name">冬夜 Lo-Fi</div>
+              <div class="style-card-desc">復古微醺・輕節拍</div>
+            </button>
+          </div>
+        </section>
+
+        <!-- Ambient Soundscape Mixer -->
+        <section class="card card-pad" aria-label="環境氛圍混音器">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">環境氛圍混音器</h2>
+              <p class="section-sub">疊加在音樂背景中，營造沉浸式聖誕聚會氣氛</p>
+            </div>
+            <div class="preset-group">
+              <button id="presetCozyBtn" type="button" class="btn-chip">壁爐暖冬</button>
+              <button id="presetFestiveBtn" type="button" class="btn-chip">微醺黑膠</button>
+              <button id="presetMuteAmbBtn" type="button" class="btn-chip btn-chip-muted">全部靜音</button>
+            </div>
+          </div>
+
+          <div class="amb-grid">
+            <div class="amb-tile">
+              <div class="amb-row">
+                <span class="amb-label">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#d97736" stroke-width="2">
+                    <path d="M12 22c4-2 6-5.5 6-9.5 0-3-2-5.5-3.5-7.5-.5 2-2 3-3 3.5C12.5 6 11 3.5 9.5 2 8.5 5 6 7.5 6 12.5 6 16.5 8 20 12 22z"/>
+                  </svg>
+                  壁爐柴火聲
+                </span>
+                <span id="ambFireVal" class="mono-num" style="color: var(--text-muted);">25%</span>
+              </div>
+              <input id="ambFireSlider" type="range" min="0" max="100" value="25" aria-label="壁爐柴火音量" class="slider slider-gold" />
+            </div>
+
+            <div class="amb-tile">
+              <div class="amb-row">
+                <span class="amb-label">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6aa0cc" stroke-width="2">
+                    <path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/>
+                  </svg>
+                  冬夜微風雪聲
+                </span>
+                <span id="ambWindVal" class="mono-num" style="color: var(--text-muted);">0%</span>
+              </div>
+              <input id="ambWindSlider" type="range" min="0" max="100" value="0" aria-label="冬夜微風音量" class="slider slider-gold" />
+            </div>
+
+            <div class="amb-tile">
+              <div class="amb-row">
+                <span class="amb-label">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#d6a44e" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  黑膠唱片暖音
+                </span>
+                <span id="ambVinylVal" class="mono-num" style="color: var(--text-muted);">15%</span>
+              </div>
+              <input id="ambVinylSlider" type="range" min="0" max="100" value="15" aria-label="黑膠唱片暖音音量" class="slider slider-gold" />
+            </div>
+
+            <div class="amb-tile">
+              <div class="amb-row">
+                <span class="amb-label">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3c916b" stroke-width="2">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                  </svg>
+                  聖誕雪橇微鈴
+                </span>
+                <span id="ambBellVal" class="mono-num" style="color: var(--text-muted);">0%</span>
+              </div>
+              <input id="ambBellSlider" type="range" min="0" max="100" value="0" aria-label="雪橇微鈴音量" class="slider slider-gold" />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Playlist Column -->
+      <aside id="playlistDropZone" class="card playlist-card" aria-label="聖誕派對歌單">
+        <div class="playlist-head">
+          <div>
+            <h2 class="section-title">聖誕派對歌單</h2>
+            <p id="playlistMeta" class="section-sub">共 10 首歌曲 · 可拖放 MP3 / WAV 加入</p>
+          </div>
+          <button id="partyMixStartBtn" type="button" class="btn btn-pine">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+            <span>隨機開播</span>
+          </button>
+        </div>
+
+        <div id="playlistContainer" class="playlist-list"></div>
+
+        <div class="playlist-footer">
+          <span>拖曳本地音訊檔到此處即可加入歌單</span>
+          <button id="importBtnFooter" type="button" class="link-btn">選擇檔案</button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+      <div>快捷鍵：<kbd>Space</kbd> 播放／暫停 · <kbd>←</kbd> <kbd>→</kbd> 切換曲目 · <kbd>M</kbd> 靜音 · <kbd>F</kbd> 派對大螢幕</div>
+      <div>Noël Lounge · 聖誕派對背景音樂電台</div>
+    </footer>
+  </div>
+
+  <!-- Fullscreen Party TV Projection Overlay -->
+  <div id="partyTvOverlay" class="tv-overlay hidden" role="dialog" aria-modal="true" aria-label="派對大螢幕模式">
+    <canvas id="tvCanvas" class="tv-canvas"></canvas>
+
+    <div class="tv-top">
+      <div class="tv-brand">
+        <span class="badge-dot"></span>
+        <span>Noël Lounge · Party Screen</span>
+      </div>
+      <div class="tv-top-right">
+        <div id="tvClock" class="tv-clock">20:00</div>
+        <button id="exitTvBtn" type="button" class="tv-exit-btn">退出大螢幕 (Esc)</button>
+      </div>
+    </div>
+
+    <div class="tv-center">
+      <p class="tv-eyebrow">Merry Christmas &amp; Happy Holidays</p>
+      <h2 id="tvGreeting" class="tv-greeting" contenteditable="true" spellcheck="false" title="點擊可自由編輯派對歡迎標語">聖誕派對快樂！</h2>
+      <p class="tv-hint">（點擊上方標題可自訂專屬派對歡迎詞，會自動儲存）</p>
+
+      <div class="tv-now-box">
+        <div id="tvStyleLabel" class="tv-style-label">Now Playing · 爐邊爵士</div>
+        <div id="tvTrackTitle" class="tv-track-title">聖誕鈴聲 · Jingle Bells</div>
+      </div>
+    </div>
+
+    <div class="tv-bottom">
+      <div class="tv-controls">
+        <button id="tvPrevBtn" type="button" class="tv-ctrl-btn" aria-label="上一首">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button id="tvPlayPauseBtn" type="button" class="play-btn" aria-label="播放暫停">
+          <svg id="tvPlayIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="tvPauseIcon" class="hidden" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        </button>
+        <button id="tvNextBtn" type="button" class="tv-ctrl-btn" aria-label="下一首">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+      </div>
+
+      <div class="tv-progress-wrap mono-num">
+        <span id="tvTimeCurrent">0:00</span>
+        <div class="tv-progress-track">
+          <div id="tvProgressBar" class="tv-progress-fill"></div>
+        </div>
+        <span id="tvTimeTotal">0:00</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
