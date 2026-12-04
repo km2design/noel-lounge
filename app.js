@@ -524,61 +524,69 @@
   ];
 
   /* =========================================================================
-     2. PARTY STYLE CONFIGURATIONS
+     2. PARTY STYLE CONFIGURATIONS (HI-FI CLARITY TUNED)
      ========================================================================= */
   const STYLES = {
     jazz: {
       nameZh: '爐邊爵士',
       badge: '爐邊爵士 Cozy Jazz',
-      tempoMult: 0.90,
-      reverbWet: 0.30,
-      masterCutoff: 5800,
-      swing: 0.08
+      tempoMult: 0.92,
+      roomWet: 0.12,
+      masterCutoff: 14000,
+      presenceDb: 2.4,
+      swing: 0.07
     },
     party: {
       nameZh: '歡樂派對',
       badge: '歡樂派對 Festive Party',
       tempoMult: 1.06,
-      reverbWet: 0.24,
-      masterCutoff: 9500,
+      roomWet: 0.10,
+      masterCutoff: 16500,
+      presenceDb: 3.0,
       swing: 0.0
     },
     musicbox: {
       nameZh: '溫馨音樂盒',
       badge: '溫馨音樂盒 Music Box',
-      tempoMult: 0.88,
-      reverbWet: 0.44,
-      masterCutoff: 11000,
+      tempoMult: 0.90,
+      roomWet: 0.18,
+      masterCutoff: 16500,
+      presenceDb: 2.2,
       swing: 0.0
     },
     lofi: {
       nameZh: '冬夜 Lo-Fi',
       badge: '冬夜 Lo-Fi Winter Chill',
-      tempoMult: 0.82,
-      reverbWet: 0.34,
-      masterCutoff: 2400,
+      tempoMult: 0.84,
+      roomWet: 0.14,
+      masterCutoff: 5400,
+      presenceDb: 1.0,
       swing: 0.06
     }
   };
 
   /* =========================================================================
-     3. STUDIO-PURE ADDITIVE WEB AUDIO ENGINE (ZERO SAWTOOTH BUZZ / ZERO NOISE)
+     3. HI-FI CRYSTAL-CLEAR PERIODIC-WAVE ENGINE (ZERO BUZZ, CRISP CLARITY)
      ========================================================================= */
   class ChristmasAudioEngine {
     constructor() {
       this.ctx = null;
       this.masterGain = null;
-      this.musicGain = null;
+      this.leadGain = null;
+      this.accompGain = null;
+      this.accompFilter = null;
       this.masterFilter = null;
+      this.presenceEq = null;
       this.highpass = null;
       this.compressor = null;
       this.limiter = null;
       this.analyser = null;
-      this.delayWet = null;
+      this.roomWet = null;
+      this.waves = null;
       this.noiseBuffer = null;
       this.mediaSource = null;
 
-      // Lazy-initialized ambience: ZERO white-noise nodes are created unless user raises a slider > 0!
+      // Lazy-initialized ambience: ZERO noise nodes created unless slider > 0
       this.ambStarted = { fire: false, wind: false, vinyl: false, bell: false };
       this.ambGains = { fire: null, wind: null, vinyl: null, bell: null };
       this.ambLevels = {
@@ -589,7 +597,7 @@
       };
       this.ambTimers = [];
 
-      this.masterVolume = (prefs.volume ?? 78) / 100;
+      this.masterVolume = (prefs.volume ?? 82) / 100;
       this.muted = false;
       this.currentStyle = STYLES[prefs.style] ? prefs.style : 'jazz';
     }
@@ -624,33 +632,55 @@
         // Ignore unlock errors
       }
 
-      // Gentle sub-sonic highpass (55Hz) so small phone/laptop speakers never buzz or rattle
+      // Build band-limited custom wavetables (crystal-clear harmonics, mathematically zero aliasing/buzz)
+      this.waves = {
+        piano: this._makeWave([0, 1.0, 0.62, 0.36, 0.22, 0.14, 0.085, 0.048, 0.025]),
+        rhodes: this._makeWave([0, 1.0, 0.44, 0.19, 0.10, 0.048, 0.02]),
+        harp: this._makeWave([0, 1.0, 0.42, 0.18, 0.075, 0.03]),
+        accomp: this._makeWave([0, 1.0, 0.28, 0.08, 0.02])
+      };
+
+      const cfg = STYLES[this.currentStyle];
+
+      // Clean 85Hz highpass + gentle low-shelf trim (-3.5dB @ 220Hz) so bass is light & never boomy
       this.highpass = this.ctx.createBiquadFilter();
       this.highpass.type = 'highpass';
-      this.highpass.frequency.value = 55;
+      this.highpass.frequency.value = 85;
       this.highpass.Q.value = 0.5;
 
-      // Warm master tone lowpass
+      this.lowTrim = this.ctx.createBiquadFilter();
+      this.lowTrim.type = 'lowshelf';
+      this.lowTrim.frequency.value = 220;
+      this.lowTrim.gain.value = -3.5;
+
+      // Presence clarity EQ (+2.4 to +3.0 dB @ 3.2kHz for crisp sparkle & articulation)
+      this.presenceEq = this.ctx.createBiquadFilter();
+      this.presenceEq.type = 'peaking';
+      this.presenceEq.frequency.value = 3200;
+      this.presenceEq.Q.value = 0.85;
+      this.presenceEq.gain.value = cfg.presenceDb;
+
+      // Master air lowpass (wide open for clarity)
       this.masterFilter = this.ctx.createBiquadFilter();
       this.masterFilter.type = 'lowpass';
-      this.masterFilter.frequency.value = STYLES[this.currentStyle].masterCutoff;
+      this.masterFilter.frequency.value = cfg.masterCutoff;
       this.masterFilter.Q.value = 0.5;
 
-      // Gentle bus glue compressor
+      // Light musical glue compressor (keeps crisp attack transients intact!)
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -16;
-      this.compressor.knee.value = 18;
-      this.compressor.ratio.value = 2.8;
-      this.compressor.attack.value = 0.015;
-      this.compressor.release.value = 0.2;
+      this.compressor.threshold.value = -12;
+      this.compressor.knee.value = 16;
+      this.compressor.ratio.value = 2.2;
+      this.compressor.attack.value = 0.022;
+      this.compressor.release.value = 0.16;
 
-      // Brickwall safety limiter to completely prevent digital clipping / distortion
+      // Brickwall safety limiter to prevent digital clipping
       this.limiter = this.ctx.createDynamicsCompressor();
-      this.limiter.threshold.value = -3;
-      this.limiter.knee.value = 4;
+      this.limiter.threshold.value = -2;
+      this.limiter.knee.value = 3;
       this.limiter.ratio.value = 18;
       this.limiter.attack.value = 0.002;
-      this.limiter.release.value = 0.08;
+      this.limiter.release.value = 0.07;
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -659,41 +689,55 @@
       this.analyser.fftSize = 128;
       this.analyser.smoothingTimeConstant = 0.82;
 
-      // Music bus with clean headroom
-      this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.72;
+      // Dedicated Lead Melody Bus (forward, crystal clear, unmasked)
+      this.leadGain = this.ctx.createGain();
+      this.leadGain.gain.value = 0.96;
 
-      // Silky Stereo Warm Room Delay (100% pure, ZERO white-noise grain & ultra-low CPU vs ConvolverNode)
-      const delayL = this.ctx.createDelay(1.0);
-      const delayR = this.ctx.createDelay(1.0);
-      delayL.delayTime.value = 0.23;
-      delayR.delayTime.value = 0.34;
+      // Dedicated Accompaniment Bus (light & airy behind melody)
+      this.accompGain = this.ctx.createGain();
+      this.accompGain.gain.value = 0.48;
+      this.accompFilter = this.ctx.createBiquadFilter();
+      this.accompFilter.type = 'lowpass';
+      this.accompFilter.frequency.value = 2800;
+      this.accompFilter.Q.value = 0.5;
+
+      // Tight, airy Stereo Room Reflections (0.042s / 0.068s — spatial depth WITHOUT smearing notes!)
+      const refL = this.ctx.createDelay(0.5);
+      const refR = this.ctx.createDelay(0.5);
+      refL.delayTime.value = 0.042;
+      refR.delayTime.value = 0.068;
 
       const fbL = this.ctx.createGain();
       const fbR = this.ctx.createGain();
-      fbL.gain.value = 0.24;
-      fbR.gain.value = 0.22;
+      fbL.gain.value = 0.14;
+      fbR.gain.value = 0.12;
 
-      const delayLp = this.ctx.createBiquadFilter();
-      delayLp.type = 'lowpass';
-      delayLp.frequency.value = 1900;
+      const roomLp = this.ctx.createBiquadFilter();
+      roomLp.type = 'lowpass';
+      roomLp.frequency.value = 4600;
 
-      this.delayWet = this.ctx.createGain();
-      this.delayWet.gain.value = STYLES[this.currentStyle].reverbWet * 0.45;
+      this.roomWet = this.ctx.createGain();
+      this.roomWet.gain.value = cfg.roomWet;
 
-      // Cross-fed warm echo network
-      this.musicGain.connect(delayLp);
-      delayLp.connect(delayL);
-      delayLp.connect(delayR);
-      delayL.connect(fbL).connect(delayR);
-      delayR.connect(fbR).connect(delayL);
-      delayL.connect(this.delayWet);
-      delayR.connect(this.delayWet);
+      // Routing: Lead goes crisp & direct (+ subtle room air); Accomp goes warm & tucked behind
+      this.leadGain.connect(this.highpass);
+      this.leadGain.connect(roomLp);
 
-      this.musicGain.connect(this.highpass);
-      this.delayWet.connect(this.highpass);
+      this.accompGain.connect(this.accompFilter);
+      this.accompFilter.connect(this.highpass);
+      this.accompFilter.connect(roomLp);
 
-      this.highpass.connect(this.masterFilter);
+      roomLp.connect(refL);
+      roomLp.connect(refR);
+      refL.connect(fbL).connect(refR);
+      refR.connect(fbR).connect(refL);
+      refL.connect(this.roomWet);
+      refR.connect(this.roomWet);
+      this.roomWet.connect(this.highpass);
+
+      this.highpass.connect(this.lowTrim);
+      this.lowTrim.connect(this.presenceEq);
+      this.presenceEq.connect(this.masterFilter);
       this.masterFilter.connect(this.compressor);
       this.compressor.connect(this.limiter);
       this.limiter.connect(this.masterGain);
@@ -705,10 +749,15 @@
         this.mediaSource.connect(this.limiter);
       }
 
-      // Only spin up ambient layers if user saved a non-zero preference
       ['fire', 'wind', 'vinyl', 'bell'].forEach((layer) => {
         if (this.ambLevels[layer] > 0.005) this._ensureAmbienceLayer(layer);
       });
+    }
+
+    _makeWave(harmonics) {
+      const real = new Float32Array(harmonics.length);
+      const imag = new Float32Array(harmonics);
+      return this.ctx.createPeriodicWave(real, imag, { disableNormalization: false });
     }
 
     _safeDisconnect(nodes) {
@@ -727,7 +776,6 @@
       const len = Math.floor(rate * 3);
       const buf = this.ctx.createBuffer(1, len, rate);
       const data = buf.getChannelData(0);
-      // Smooth warm pink-ish noise instead of harsh raw white noise
       let b0 = 0, b1 = 0, b2 = 0;
       for (let i = 0; i < len; i++) {
         const w = Math.random() * 2 - 1;
@@ -878,10 +926,11 @@
     setStyle(styleId) {
       this.currentStyle = styleId;
       const cfg = STYLES[styleId];
-      if (this.ctx && this.masterFilter && this.delayWet) {
+      if (this.ctx && this.masterFilter && this.roomWet && this.presenceEq) {
         const now = this.ctx.currentTime;
         this.masterFilter.frequency.setTargetAtTime(cfg.masterCutoff, now, 0.12);
-        this.delayWet.gain.setTargetAtTime(cfg.reverbWet * 0.45, now, 0.12);
+        this.presenceEq.gain.setTargetAtTime(cfg.presenceDb, now, 0.12);
+        this.roomWet.gain.setTargetAtTime(cfg.roomWet, now, 0.12);
       }
     }
 
@@ -894,25 +943,26 @@
       this.ambGains[layer].gain.setTargetAtTime(value01 * mult, this.ctx.currentTime, 0.06);
     }
 
-    /* --- 100% Pure Additive Sine Voices (Zero Sawtooth Buzz, Zero Noise) --- */
+    /* --- Crisp Hi-Fi Voices (Lead vs. Accompaniment Separation) --- */
 
     playMelodyNote(time, midi, durSec, vel = 0.85, pass = 0) {
       if (!this.ctx) return;
       const style = this.currentStyle;
+      // Lift low-register melody phrases slightly on 2nd pass for sparkling brilliance
       const freq = midiToFreq(midi);
-      const safeDur = Math.max(0.09, durSec);
+      const safeDur = Math.max(0.10, durSec);
 
       if (style === 'jazz') {
-        this._voiceWarmRhodes(time, freq, safeDur, vel * 0.21, false);
-        if (pass === 1) this._voiceCelesta(time, freq * 2, Math.min(safeDur, 0.8), vel * 0.045);
+        this._voiceCrystalRhodes(time, freq, safeDur, vel * 0.30, this.leadGain, false);
+        if (pass === 1) this._voiceCelesta(time, freq * 2, Math.min(safeDur, 0.75), vel * 0.06, this.leadGain);
       } else if (style === 'party') {
-        this._voiceAcousticPiano(time, freq, safeDur, vel * 0.20);
-        this._voiceCelesta(time, freq * 2, Math.min(safeDur, 0.65), vel * 0.055);
+        this._voiceGrandPiano(time, freq, safeDur, vel * 0.31, this.leadGain);
+        this._voiceCelesta(time, freq * 2, Math.min(safeDur, 0.65), vel * 0.075, this.leadGain);
       } else if (style === 'musicbox') {
-        this._voiceCelesta(time, freq * (pass === 1 ? 2 : 1), Math.max(safeDur, 0.85), vel * 0.19);
-        if (pass === 0) this._voiceCelesta(time, freq * 2, Math.min(safeDur, 0.65), vel * 0.055);
+        this._voiceCelesta(time, freq * (pass === 1 ? 2 : 1), Math.max(safeDur, 0.9), vel * 0.28, this.leadGain);
+        if (pass === 0) this._voiceCelesta(time, freq * 2, Math.min(safeDur, 0.65), vel * 0.08, this.leadGain);
       } else if (style === 'lofi') {
-        this._voiceWarmRhodes(time, freq, safeDur, vel * 0.21, true, Math.sin(time * 2.0) * 5);
+        this._voiceCrystalRhodes(time, freq, safeDur, vel * 0.29, this.leadGain, true, Math.sin(time * 2.0) * 4);
       }
     }
 
@@ -924,24 +974,20 @@
 
       if (style === 'musicbox') {
         notes.forEach((m, idx) => {
-          this._voiceHarp(time + idx * 0.085, midiToFreq(m), Math.min(safeDur, 1.4), 0.072);
+          this._voiceHarp(time + idx * 0.08, midiToFreq(m), Math.min(safeDur, 1.3), 0.11, this.accompGain);
         });
-        this._voicePurePad(time, midiToFreq(chordObj.root + 12), safeDur, 0.042);
       } else if (style === 'jazz') {
         notes.forEach((m, idx) => {
-          this._voiceWarmRhodes(time + idx * 0.018, midiToFreq(m), Math.min(safeDur, 1.2), 0.056, false);
+          this._voiceAccompKey(time + idx * 0.015, midiToFreq(m), Math.min(safeDur, 1.1), 0.085);
         });
-        // Ultra-clean pure sine choir/pad bed (zero sawtooth buzz!)
-        this._voicePurePad(time, midiToFreq(notes[0]), safeDur, 0.032);
-        if (notes[2]) this._voicePurePad(time, midiToFreq(notes[2]), safeDur, 0.025);
+        this._voicePurePad(time, midiToFreq(notes[0]), safeDur, 0.036);
       } else if (style === 'party') {
         notes.forEach((m, idx) => {
-          this._voiceAcousticPiano(time + idx * 0.01, midiToFreq(m), Math.min(safeDur * 0.85, 1.0), 0.054);
+          this._voiceGrandPiano(time + idx * 0.008, midiToFreq(m), Math.min(safeDur * 0.78, 0.95), 0.085, this.accompGain);
         });
-        this._voicePurePad(time, midiToFreq(notes[0]), safeDur, 0.026);
       } else if (style === 'lofi') {
         notes.forEach((m, idx) => {
-          this._voiceWarmRhodes(time + idx * 0.025, midiToFreq(m), safeDur * 0.92, 0.06, true, (idx - 1) * 3.5);
+          this._voiceAccompKey(time + idx * 0.022, midiToFreq(m), safeDur * 0.9, 0.088);
         });
       }
     }
@@ -949,170 +995,154 @@
     playBass(time, midi, durSec) {
       if (!this.ctx || this.currentStyle === 'musicbox') return;
       const ctx = this.ctx;
-      const safeDur = Math.max(0.16, durSec);
-      // Keep bass above ~73Hz (D2+) so small phone/laptop speakers never buzz
-      const safeMidi = midi < 38 ? midi + 12 : midi;
+      const safeDur = Math.max(0.14, Math.min(durSec, 0.9));
+      const safeMidi = midi < 43 ? midi + 12 : midi; // Keep >= G2 (~98Hz) for light, clean acoustic bass
       const freq = midiToFreq(safeMidi);
 
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
+      const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const h2Gain = ctx.createGain();
+      osc.setPeriodicWave(this.waves.accomp);
+      osc.frequency.setValueAtTime(freq, time);
 
-      osc1.type = 'sine';
-      osc2.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, time);
-      osc2.frequency.setValueAtTime(freq * 2, time);
-
-      h2Gain.gain.value = 0.24;
-
-      const amp = this.currentStyle === 'party' ? 0.14 : 0.125;
-      const attackAt = time + 0.018;
-      const midAt = time + Math.max(0.06, Math.min(0.28, safeDur * 0.5));
-      const endAt = Math.max(midAt + 0.06, time + safeDur + 0.05);
+      const amp = this.currentStyle === 'party' ? 0.095 : 0.085;
+      const attackAt = time + 0.012;
+      const midAt = time + Math.max(0.05, Math.min(0.22, safeDur * 0.4));
+      const endAt = Math.max(midAt + 0.05, time + safeDur);
 
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(amp, attackAt);
-      gain.gain.linearRampToValueAtTime(amp * 0.52, midAt);
+      gain.gain.linearRampToValueAtTime(amp * 0.35, midAt);
       gain.gain.linearRampToValueAtTime(0, endAt);
 
-      osc1.connect(gain);
-      osc2.connect(h2Gain).connect(gain);
-      gain.connect(this.musicGain);
-
-      osc1.onended = () => this._safeDisconnect([osc1, osc2, h2Gain, gain]);
-      osc1.start(time);
-      osc2.start(time);
-      osc1.stop(endAt + 0.02);
-      osc2.stop(endAt + 0.02);
+      osc.connect(gain).connect(this.accompGain);
+      osc.onended = () => this._safeDisconnect([osc, gain]);
+      osc.start(time);
+      osc.stop(endAt + 0.02);
     }
 
     playBeatPercussion(time, beatInBar, beatsPerBar) {
       if (!this.ctx || this.currentStyle === 'musicbox') return;
 
-      // Pure tonal percussion — ZERO white-noise bursts so there is never any static hiss!
       if (this.currentStyle === 'jazz') {
-        if (beatInBar === 0) this._triggerWarmPulse(time, 0.07);
+        if (beatInBar === 0) this._triggerWarmPulse(time, 0.042);
         const isBackbeat = beatsPerBar === 4 ? (beatInBar === 1 || beatInBar === 3) : (beatInBar === 1 || beatInBar === 2);
-        if (isBackbeat) this._triggerSoftRim(time, 0.022);
+        if (isBackbeat) this._triggerSoftRim(time, 0.036);
       } else if (this.currentStyle === 'party') {
-        // Real metallic sine sleigh chimes instead of white-noise static!
-        this._triggerSilverBell(time, this.musicGain, beatInBar === 0 ? 0.032 : 0.018);
+        this._triggerSilverBell(time, this.leadGain, beatInBar === 0 ? 0.044 : 0.024);
         if (beatInBar === 0 || (beatsPerBar === 4 && beatInBar === 2)) {
-          this._triggerWarmPulse(time, 0.105);
+          this._triggerWarmPulse(time, 0.055);
         } else {
-          this._triggerSoftRim(time, 0.028);
+          this._triggerSoftRim(time, 0.042);
         }
       } else if (this.currentStyle === 'lofi') {
         if (beatInBar === 0) {
-          this._triggerWarmPulse(time, 0.11);
+          this._triggerWarmPulse(time, 0.062);
         } else if ((beatsPerBar === 4 && beatInBar === 2) || (beatsPerBar === 3 && beatInBar === 1)) {
-          this._triggerSoftRim(time, 0.034);
+          this._triggerSoftRim(time, 0.046);
         }
       }
     }
 
-    _voiceWarmRhodes(time, freq, dur, amp, warmLofi = false, detuneCents = 0) {
+    _voiceGrandPiano(time, freq, dur, amp, dest) {
       const ctx = this.ctx;
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const osc3 = ctx.createOscillator();
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
-      const h2Gain = ctx.createGain();
-      const h3Gain = ctx.createGain();
 
-      // Pure additive sine synthesis = velvet Rhodes tone, mathematically zero buzz
-      osc1.type = 'sine';
-      osc2.type = 'sine';
-      osc3.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, time);
-      osc2.frequency.setValueAtTime(freq * 2, time);
-      osc3.frequency.setValueAtTime(freq * 3, time);
+      osc.setPeriodicWave(this.waves.piano);
+      osc.frequency.setValueAtTime(freq, time);
+
+      // Crisp acoustic hammer transient: bright attack -> warm singing sustain
+      const attackAt = time + 0.006;
+      const decayAt = time + Math.max(0.06, Math.min(0.42, dur * 0.58));
+      const endAt = Math.max(decayAt + 0.07, time + dur + 0.18);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(11000, freq * 14), time);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(1800, freq * 3.8), endAt);
+      filter.Q.value = 0.6;
+
+      gain.gain.setValueAtTime(0, time);
+      gain.gain.linearRampToValueAtTime(amp, attackAt);
+      gain.gain.linearRampToValueAtTime(amp * 0.46, decayAt);
+      gain.gain.linearRampToValueAtTime(0, endAt);
+
+      osc.connect(filter).connect(gain).connect(dest);
+      osc.onended = () => this._safeDisconnect([osc, filter, gain]);
+      osc.start(time);
+      osc.stop(endAt + 0.02);
+    }
+
+    _voiceCrystalRhodes(time, freq, dur, amp, dest, warmLofi = false, detuneCents = 0) {
+      const ctx = this.ctx;
+      const osc = ctx.createOscillator();
+      const tine = ctx.createOscillator();
+      const tineGain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.setPeriodicWave(this.waves.rhodes);
+      osc.frequency.setValueAtTime(freq, time);
+      tine.type = 'sine';
+      tine.frequency.setValueAtTime(freq * 4, time); // Iconic crisp Fender Rhodes bell tine
+
       if (detuneCents) {
-        osc1.detune.setValueAtTime(detuneCents, time);
-        osc2.detune.setValueAtTime(detuneCents, time);
-        osc3.detune.setValueAtTime(detuneCents, time);
+        osc.detune.setValueAtTime(detuneCents, time);
+        tine.detune.setValueAtTime(detuneCents, time);
       }
 
-      const h2End = time + Math.max(0.08, Math.min(0.42, dur));
-      h2Gain.gain.setValueAtTime(warmLofi ? 0.15 : 0.24, time);
-      h2Gain.gain.linearRampToValueAtTime(0.02, h2End);
+      tineGain.gain.setValueAtTime(warmLofi ? 0.045 : 0.11, time);
+      tineGain.gain.linearRampToValueAtTime(0, time + 0.13);
 
-      const h3End = time + Math.min(0.14, dur);
-      h3Gain.gain.setValueAtTime(warmLofi ? 0.03 : 0.065, time);
-      h3Gain.gain.linearRampToValueAtTime(0, h3End);
-
-      const attackAt = time + 0.015;
-      const decayAt = time + Math.max(0.06, Math.min(0.45, dur * 0.65));
+      const attackAt = time + 0.008;
+      const decayAt = time + Math.max(0.06, Math.min(0.45, dur * 0.62));
       const endAt = Math.max(decayAt + 0.08, time + dur + 0.22);
 
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(warmLofi ? 3400 : 7800, time);
+      filter.frequency.exponentialRampToValueAtTime(warmLofi ? 1500 : 2400, endAt);
+      filter.Q.value = 0.5;
+
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(amp, attackAt);
-      gain.gain.linearRampToValueAtTime(amp * 0.48, decayAt);
+      gain.gain.linearRampToValueAtTime(amp * 0.50, decayAt);
       gain.gain.linearRampToValueAtTime(0, endAt);
 
-      osc1.connect(gain);
-      osc2.connect(h2Gain).connect(gain);
-      osc3.connect(h3Gain).connect(gain);
-      gain.connect(this.musicGain);
+      osc.connect(filter);
+      tine.connect(tineGain).connect(filter);
+      filter.connect(gain).connect(dest);
 
-      osc1.onended = () => this._safeDisconnect([osc1, osc2, osc3, h2Gain, h3Gain, gain]);
-      osc1.start(time);
-      osc2.start(time);
-      osc3.start(time);
-      osc1.stop(endAt + 0.02);
-      osc2.stop(endAt + 0.02);
-      osc3.stop(endAt + 0.02);
+      osc.onended = () => this._safeDisconnect([osc, tine, tineGain, filter, gain]);
+      osc.start(time);
+      tine.start(time);
+      osc.stop(endAt + 0.02);
+      tine.stop(time + 0.15);
     }
 
-    _voiceAcousticPiano(time, freq, dur, amp) {
+    _voiceAccompKey(time, freq, dur, amp) {
       const ctx = this.ctx;
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const osc3 = ctx.createOscillator();
+      const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const h2Gain = ctx.createGain();
-      const h3Gain = ctx.createGain();
 
-      osc1.type = 'sine';
-      osc2.type = 'sine';
-      osc3.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, time);
-      osc2.frequency.setValueAtTime(freq * 2, time);
-      osc3.frequency.setValueAtTime(freq * 3, time);
+      osc.setPeriodicWave(this.waves.accomp);
+      osc.frequency.setValueAtTime(freq, time);
 
-      const h2End = time + Math.max(0.08, Math.min(0.5, dur));
-      h2Gain.gain.setValueAtTime(0.32, time);
-      h2Gain.gain.linearRampToValueAtTime(0.04, h2End);
-
-      const h3End = time + Math.min(0.22, dur);
-      h3Gain.gain.setValueAtTime(0.11, time);
-      h3Gain.gain.linearRampToValueAtTime(0, h3End);
-
-      const attackAt = time + 0.01;
-      const decayAt = time + Math.max(0.05, Math.min(0.38, dur * 0.6));
-      const endAt = Math.max(decayAt + 0.06, time + dur + 0.18);
+      const attackAt = time + 0.012;
+      const decayAt = time + Math.max(0.06, Math.min(0.4, dur * 0.6));
+      const endAt = Math.max(decayAt + 0.08, time + dur + 0.16);
 
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(amp, attackAt);
-      gain.gain.linearRampToValueAtTime(amp * 0.44, decayAt);
+      gain.gain.linearRampToValueAtTime(amp * 0.46, decayAt);
       gain.gain.linearRampToValueAtTime(0, endAt);
 
-      osc1.connect(gain);
-      osc2.connect(h2Gain).connect(gain);
-      osc3.connect(h3Gain).connect(gain);
-      gain.connect(this.musicGain);
-
-      osc1.onended = () => this._safeDisconnect([osc1, osc2, osc3, h2Gain, h3Gain, gain]);
-      osc1.start(time);
-      osc2.start(time);
-      osc3.start(time);
-      osc1.stop(endAt + 0.02);
-      osc2.stop(endAt + 0.02);
-      osc3.stop(endAt + 0.02);
+      osc.connect(gain).connect(this.accompGain);
+      osc.onended = () => this._safeDisconnect([osc, gain]);
+      osc.start(time);
+      osc.stop(endAt + 0.02);
     }
 
-    _voiceCelesta(time, freq, dur, amp) {
+    _voiceCelesta(time, freq, dur, amp, dest) {
       const ctx = this.ctx;
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
@@ -1124,20 +1154,20 @@
       osc1.frequency.setValueAtTime(freq, time);
       osc2.frequency.setValueAtTime(freq * 4, time);
 
-      bellGain.gain.setValueAtTime(0.14, time);
-      bellGain.gain.linearRampToValueAtTime(0, time + 0.16);
+      bellGain.gain.setValueAtTime(0.20, time);
+      bellGain.gain.linearRampToValueAtTime(0, time + 0.18);
 
-      const tail = Math.max(0.26, Math.min(dur + 0.5, 1.55));
+      const tail = Math.max(0.28, Math.min(dur + 0.55, 1.55));
       const endAt = time + tail;
 
       gain.gain.setValueAtTime(0, time);
-      gain.gain.linearRampToValueAtTime(amp, time + 0.01);
-      gain.gain.linearRampToValueAtTime(amp * 0.35, time + tail * 0.45);
+      gain.gain.linearRampToValueAtTime(amp, time + 0.005);
+      gain.gain.linearRampToValueAtTime(amp * 0.34, time + tail * 0.42);
       gain.gain.linearRampToValueAtTime(0, endAt);
 
       osc1.connect(gain);
       osc2.connect(bellGain).connect(gain);
-      gain.connect(this.musicGain);
+      gain.connect(dest);
 
       osc1.onended = () => this._safeDisconnect([osc1, osc2, bellGain, gain]);
       osc1.start(time);
@@ -1146,71 +1176,47 @@
       osc2.stop(endAt + 0.02);
     }
 
-    _voiceHarp(time, freq, dur, amp) {
+    _voiceHarp(time, freq, dur, amp, dest) {
       const ctx = this.ctx;
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
+      const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const h2Gain = ctx.createGain();
-      const endAt = time + Math.max(0.22, dur);
+      const endAt = time + Math.max(0.24, dur);
 
-      osc1.type = 'sine';
-      osc2.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, time);
-      osc2.frequency.setValueAtTime(freq * 2, time);
-
-      h2Gain.gain.setValueAtTime(0.22, time);
-      h2Gain.gain.linearRampToValueAtTime(0, time + Math.min(0.25, dur));
+      osc.setPeriodicWave(this.waves.harp);
+      osc.frequency.setValueAtTime(freq, time);
 
       gain.gain.setValueAtTime(0, time);
-      gain.gain.linearRampToValueAtTime(amp, time + 0.012);
-      gain.gain.linearRampToValueAtTime(amp * 0.32, time + (endAt - time) * 0.45);
+      gain.gain.linearRampToValueAtTime(amp, time + 0.007);
+      gain.gain.linearRampToValueAtTime(amp * 0.30, time + (endAt - time) * 0.45);
       gain.gain.linearRampToValueAtTime(0, endAt);
 
-      osc1.connect(gain);
-      osc2.connect(h2Gain).connect(gain);
-      gain.connect(this.musicGain);
-
-      osc1.onended = () => this._safeDisconnect([osc1, osc2, h2Gain, gain]);
-      osc1.start(time);
-      osc2.start(time);
-      osc1.stop(endAt + 0.02);
-      osc2.stop(endAt + 0.02);
+      osc.connect(gain).connect(dest);
+      osc.onended = () => this._safeDisconnect([osc, gain]);
+      osc.start(time);
+      osc.stop(endAt + 0.02);
     }
 
     _voicePurePad(time, freq, dur, amp) {
       const ctx = this.ctx;
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
+      const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const octGain = ctx.createGain();
 
-      // Pure silky sine pad — zero sawtooth buzz!
-      osc1.type = 'sine';
-      osc2.type = 'sine';
-      osc1.frequency.setValueAtTime(freq, time);
-      osc2.frequency.setValueAtTime(freq * 2, time);
-      osc2.detune.setValueAtTime(3.0, time);
-      octGain.gain.value = 0.22;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, time);
 
-      const attack = Math.min(0.38, dur * 0.38);
+      const attack = Math.min(0.35, dur * 0.35);
       const holdAt = time + Math.max(attack + 0.06, dur - 0.12);
-      const endAt = Math.max(holdAt + 0.18, time + dur + 0.24);
+      const endAt = Math.max(holdAt + 0.16, time + dur + 0.22);
 
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(amp, time + attack);
       gain.gain.linearRampToValueAtTime(amp * 0.85, holdAt);
       gain.gain.linearRampToValueAtTime(0, endAt);
 
-      osc1.connect(gain);
-      osc2.connect(octGain).connect(gain);
-      gain.connect(this.musicGain);
-
-      osc1.onended = () => this._safeDisconnect([osc1, osc2, octGain, gain]);
-      osc1.start(time);
-      osc2.start(time);
-      osc1.stop(endAt + 0.02);
-      osc2.stop(endAt + 0.02);
+      osc.connect(gain).connect(this.accompGain);
+      osc.onended = () => this._safeDisconnect([osc, gain]);
+      osc.start(time);
+      osc.stop(endAt + 0.02);
     }
 
     _triggerWarmPulse(time, amp) {
@@ -1225,7 +1231,7 @@
       gain.gain.linearRampToValueAtTime(amp, time + 0.01);
       gain.gain.linearRampToValueAtTime(0, time + 0.14);
 
-      osc.connect(gain).connect(this.musicGain);
+      osc.connect(gain).connect(this.accompGain);
       osc.onended = () => this._safeDisconnect([osc, gain]);
       osc.start(time);
       osc.stop(time + 0.16);
@@ -1243,7 +1249,7 @@
       gain.gain.linearRampToValueAtTime(amp, time + 0.004);
       gain.gain.linearRampToValueAtTime(0, time + 0.042);
 
-      osc.connect(gain).connect(this.musicGain);
+      osc.connect(gain).connect(this.accompGain);
       osc.onended = () => this._safeDisconnect([osc, gain]);
       osc.start(time);
       osc.stop(time + 0.055);
