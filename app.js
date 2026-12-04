@@ -594,12 +594,34 @@
     }
 
     init(audioEl) {
+      // iOS 17+ Safari: allow Web Audio playback even when hardware Silent switch is ON
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+          navigator.audioSession.type = 'playback';
+        }
+      } catch {
+        // Ignore on browsers without audioSession API
+      }
+
       if (this.ctx) {
         if (this.ctx.state === 'suspended') this.ctx.resume();
         return;
       }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AudioCtx();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+
+      // Synchronous 1-sample silent buffer unlock for older iOS Safari versions
+      try {
+        const unlockBuf = this.ctx.createBuffer(1, 1, 22050);
+        const unlockSrc = this.ctx.createBufferSource();
+        unlockSrc.buffer = unlockBuf;
+        unlockSrc.connect(this.ctx.destination);
+        unlockSrc.start(0);
+        unlockSrc.onended = () => this._safeDisconnect([unlockSrc]);
+      } catch {
+        // Ignore unlock errors
+      }
 
       // Gentle bus glue compressor
       this.compressor = this.ctx.createDynamicsCompressor();
@@ -1337,9 +1359,36 @@
     }, 50);
   }
 
-  // Keep scheduler clock clean when switching browser tabs
+  // Screen Wake Lock so iPhone / iPad doesn't auto-lock and pause party music
+  let wakeLockSentinel = null;
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && !wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => {
+          wakeLockSentinel = null;
+        });
+      }
+    } catch {
+      // Ignore if battery saver or unsupported browser denies wake lock
+    }
+  }
+  function releaseWakeLock() {
+    try {
+      if (wakeLockSentinel) {
+        wakeLockSentinel.release();
+        wakeLockSentinel = null;
+      }
+    } catch {
+      wakeLockSentinel = null;
+    }
+  }
+
+  // Keep scheduler clock clean & re-acquire wake lock when returning to tab
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && engine.ctx && state.isPlaying) {
+      if (engine.ctx.state === 'suspended') engine.ctx.resume();
+      requestWakeLock();
       const track = getCurrentTrack();
       if (track && track.type === 'synth') {
         state.lastScheduleTime = engine.ctx.currentTime;
@@ -1362,6 +1411,7 @@
     if (!track) return;
 
     state.isTransitioning = false;
+    requestWakeLock();
 
     if (track.type === 'synth') {
       localAudioEl.pause();
@@ -1383,6 +1433,7 @@
     state.isPlaying = false;
     stopSynthScheduler();
     localAudioEl.pause();
+    releaseWakeLock();
     updateUI();
   }
 
